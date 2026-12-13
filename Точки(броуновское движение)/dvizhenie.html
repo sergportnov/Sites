@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Движение</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink: #000000;
+    --paper: #ffffff;
+    --line: rgba(255,255,255,.16);
+    --line-hi: rgba(255,255,255,.42);
+    --mute: rgba(255,255,255,.34);
+  }
+
+  *{ box-sizing: border-box; }
+
+  html, body{
+    height: 100%;
+    margin: 0;
+    background: var(--ink);
+    color: var(--paper);
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body{
+    font-family: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+
+  #stage{
+    position: fixed;
+    inset: 0;
+    display: block;
+    pointer-events: none;
+    touch-action: none;
+  }
+
+  /* атмосфера: мягкий свет сверху + виньетка по краям */
+  .glow{
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(120% 70% at 50% -18%, rgba(255,255,255,.075), rgba(255,255,255,0) 62%),
+      radial-gradient(85% 85% at 50% 52%, rgba(0,0,0,0) 46%, rgba(0,0,0,.62) 100%);
+  }
+
+  .hud{
+    position: fixed;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding-top: calc(env(safe-area-inset-top, 0px) + 26px);
+    padding-bottom: 8px;
+  }
+
+  .btn{
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 13px;
+    margin: 0;
+    padding: 14px 27px 14px 24px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: .14em;
+    color: var(--paper);
+    background: rgba(255,255,255,.045);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    backdrop-filter: blur(16px) saturate(130%);
+    -webkit-backdrop-filter: blur(16px) saturate(130%);
+    cursor: pointer;
+    transition:
+      background .4s ease,
+      border-color .4s ease,
+      transform .45s cubic-bezier(.2,.9,.2,1),
+      box-shadow .5s ease;
+    box-shadow: 0 0 0 rgba(255,255,255,0);
+  }
+
+  .btn:hover{
+    background: rgba(255,255,255,.075);
+    border-color: var(--line-hi);
+    box-shadow: 0 0 28px rgba(255,255,255,.06);
+  }
+
+  .btn:active{ transform: scale(.982); }
+
+  .btn:focus-visible{
+    outline: 1px solid rgba(255,255,255,.7);
+    outline-offset: 5px;
+  }
+
+  .btn__dot{
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 0 10px 2px rgba(255,255,255,.55);
+    animation: pulse 2.4s ease-in-out infinite;
+    transition: opacity .4s ease, box-shadow .4s ease;
+  }
+
+  @keyframes pulse{
+    0%, 100%{ opacity: 1; box-shadow: 0 0 10px 2px rgba(255,255,255,.55); }
+    50%{ opacity: .45; box-shadow: 0 0 6px 0 rgba(255,255,255,.25); }
+  }
+
+  body.is-paused .btn__dot{
+    animation: none;
+    opacity: .3;
+    box-shadow: none;
+  }
+
+  body.is-paused .btn{
+    background: rgba(255,255,255,.015);
+    border-color: rgba(255,255,255,.12);
+  }
+
+  /* до первого нажатия кнопка остаётся «приглашающей» */
+  body.is-idle .btn{
+    background: rgba(255,255,255,.07);
+    border-color: rgba(255,255,255,.3);
+    box-shadow: 0 0 34px rgba(255,255,255,.08);
+  }
+
+  body.is-idle .btn__dot{
+    animation: pulse 2.4s ease-in-out infinite;
+    opacity: 1;
+    box-shadow: 0 0 10px 2px rgba(255,255,255,.55);
+  }
+
+  .status{
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 10px;
+    font-weight: 300;
+    letter-spacing: .22em;
+    text-transform: uppercase;
+    color: var(--mute);
+    user-select: none;
+  }
+
+  .status__sep{ opacity: .45; }
+
+  .hint{
+    position: fixed;
+    left: 50%;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+    transform: translateX(-50%);
+    z-index: 3;
+    max-width: 92vw;
+    text-align: center;
+    font-size: 10px;
+    font-weight: 300;
+    letter-spacing: .16em;
+    color: rgba(255,255,255,.2);
+    user-select: none;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 560px){
+    .hud{ padding-top: calc(env(safe-area-inset-top, 0px) + 20px); gap: 10px; }
+    .btn{ font-size: 12px; padding: 12px 22px 12px 20px; letter-spacing: .12em; gap: 10px; }
+    .status{ font-size: 9px; letter-spacing: .18em; }
+    .hint{ font-size: 9px; letter-spacing: .1em; white-space: normal; }
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    .btn__dot{ animation: none; }
+    .btn{ transition: none; }
+  }
+</style>
+</head>
+<body class="is-paused is-idle">
+  <canvas id="stage" aria-hidden="true"></canvas>
+  <div class="glow" aria-hidden="true"></div>
+
+  <header class="hud">
+    <button id="toggle" class="btn" type="button" aria-pressed="false" aria-label="Движение — старт">
+      <span class="btn__dot" aria-hidden="true"></span>
+      <span class="btn__label">Движение</span>
+    </button>
+    <div class="status">
+      <span id="state">ожидание старта</span>
+      <span class="status__sep" aria-hidden="true">/</span>
+      <span id="count">—</span>
+    </div>
+  </header>
+
+  <p class="hint">нажмите «Движение» — старт &nbsp;·&nbsp; пробел — пауза &nbsp;·&nbsp; перезагрузка — новая конфигурация</p>
+
+<script>
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('stage');
+  var ctx = canvas.getContext('2d', { alpha: false });
+  var btn = document.getElementById('toggle');
+  var stateEl = document.getElementById('state');
+  var countEl = document.getElementById('count');
+
+  var R = 5.5;               // радиус точки, css px
+  var HALO = 4.2;            // во сколько раз гало больше точки
+  var MIN_V = 150;           // px/s
+  var MAX_V = 250;           // px/s
+  var STEP = 1 / 180;        // фиксированный шаг физики, с
+  var MAX_FRAME = 0.05;      // защита от прыжков времени
+
+  var W = 0, H = 0, dpr = 1;
+  var balls = [];
+  var running = false;
+  var started = false;
+  var raf = 0;
+  var last = 0;
+  var acc = 0;
+  var sprite = null;
+  var haloR = R * HALO;
+
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+
+  function plural(n) {
+    var m10 = n % 10, m100 = n % 100;
+    if (m10 === 1 && m100 !== 11) return 'точка';
+    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return 'точки';
+    return 'точек';
+  }
+
+  /* ---------- генерация новой конфигурации ---------- */
+
+  function spawn() {
+    var count = Math.round(rnd(36, 45));
+    var pad = R + 2;
+    var minDist = R * 2 + 4;
+    var out = [];
+    var i, a, x, y, best, bestGap, gap, d;
+
+    for (i = 0; i < count; i++) {
+      best = null;
+      bestGap = -Infinity;
+      for (a = 0; a < 140; a++) {
+        x = rnd(pad, Math.max(pad + 1, W - pad));
+        y = rnd(pad, Math.max(pad + 1, H - pad));
+        gap = Infinity;
+        for (var k = 0; k < out.length; k++) {
+          d = Math.sqrt((out[k].x - x) * (out[k].x - x) + (out[k].y - y) * (out[k].y - y)) - minDist;
+          if (d < gap) gap = d;
+          if (gap < 0) break;
+        }
+        if (gap >= 0) { best = { x: x, y: y }; break; }
+        if (gap > bestGap) { bestGap = gap; best = { x: x, y: y }; }
+      }
+      var ang = rnd(0, Math.PI * 2);
+      var sp = rnd(MIN_V, MAX_V);
+      out.push({
+        x: best.x,
+        y: best.y,
+        vx: Math.cos(ang) * sp,
+        vy: Math.sin(ang) * sp
+      });
+    }
+    return out;
+  }
+
+  /* ---------- отрисовка ---------- */
+
+  function buildSprite() {
+    haloR = R * HALO;
+    var size = Math.max(4, Math.ceil(haloR * 2 * dpr));
+    sprite = document.createElement('canvas');
+    sprite.width = size;
+    sprite.height = size;
+    var s = sprite.getContext('2d');
+    var c = size / 2;
+    var solid = (R / haloR) * 0.998;
+    var g = s.createRadialGradient(c, c, 0, c, c, c);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(solid, 'rgba(255,255,255,1)');
+    g.addColorStop(Math.min(1, solid + 0.10), 'rgba(255,255,255,.30)');
+    g.addColorStop(0.62, 'rgba(255,255,255,.06)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    s.fillStyle = g;
+    s.beginPath();
+    s.arc(c, c, c, 0, Math.PI * 2);
+    s.fill();
+  }
+
+  function draw() {
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, W, H);
+    if (!sprite) return;
+    var d = haloR * 2;
+    for (var i = 0; i < balls.length; i++) {
+      var b = balls[i];
+      ctx.drawImage(sprite, b.x - haloR, b.y - haloR, d, d);
+    }
+  }
+
+  /* ---------- физика: упругие соударения равных масс ---------- */
+
+  function step(dt) {
+    var i, j, b, a;
+    var D = R * 2;
+    var D2 = D * D;
+
+    for (i = 0; i < balls.length; i++) {
+      b = balls[i];
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+
+      if (b.x < R) { b.x = R; if (b.vx < 0) b.vx = -b.vx; }
+      else if (b.x > W - R) { b.x = W - R; if (b.vx > 0) b.vx = -b.vx; }
+
+      if (b.y < R) { b.y = R; if (b.vy < 0) b.vy = -b.vy; }
+      else if (b.y > H - R) { b.y = H - R; if (b.vy > 0) b.vy = -b.vy; }
+    }
+
+    for (var pass = 0; pass < 2; pass++) {
+      for (i = 0; i < balls.length; i++) {
+        a = balls[i];
+        for (j = i + 1; j < balls.length; j++) {
+          b = balls[j];
+          var dx = b.x - a.x;
+          var dy = b.y - a.y;
+          var d2 = dx * dx + dy * dy;
+          if (d2 >= D2) continue;
+
+          if (d2 === 0) { dx = 0.01; dy = 0; d2 = 0.0001; }
+
+          var dist = Math.sqrt(d2);
+          var nx = dx / dist;
+          var ny = dy / dist;
+
+          // разводим перекрытие
+          var push = (D - dist) / 2;
+          a.x -= nx * push; a.y -= ny * push;
+          b.x += nx * push; b.y += ny * push;
+
+          // обмен нормальными составляющими скоростей (равные массы)
+          var vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+          if (vn < 0) {
+            a.vx += vn * nx; a.vy += vn * ny;
+            b.vx -= vn * nx; b.vy -= vn * ny;
+          }
+        }
+      }
+    }
+  }
+
+  /* ---------- главный цикл ---------- */
+
+  function frame(now) {
+    raf = 0;
+    if (!running) return;
+
+    var dt = (now - last) / 1000;
+    if (!(dt > 0)) dt = 0;
+    if (dt > MAX_FRAME) dt = MAX_FRAME;
+    last = now;
+
+    acc += dt;
+    var guard = 0;
+    while (acc >= STEP && guard < 10) {
+      step(STEP);
+      acc -= STEP;
+      guard++;
+    }
+    if (acc >= STEP) acc = 0;
+
+    draw();
+    raf = requestAnimationFrame(frame);
+  }
+
+  function setRunning(next) {
+    running = next;
+    if (next) started = true;
+    document.body.classList.toggle('is-paused', !next);
+    document.body.classList.toggle('is-idle', !started);
+    btn.setAttribute('aria-pressed', next ? 'true' : 'false');
+    btn.setAttribute('aria-label', next ? 'Движение — пауза' : 'Движение — продолжить');
+    stateEl.textContent = next ? 'в движении' : (started ? 'пауза' : 'ожидание старта');
+
+    if (next) {
+      last = performance.now();
+      acc = 0;
+      if (!raf) raf = requestAnimationFrame(frame);
+    } else {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      draw();
+    }
+  }
+
+  /* ---------- размеры ---------- */
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.max(1, Math.round(window.innerWidth));
+    H = Math.max(1, Math.round(window.innerHeight));
+
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    buildSprite();
+
+    for (var i = 0; i < balls.length; i++) {
+      var b = balls[i];
+      b.x = Math.min(Math.max(b.x, R), Math.max(R, W - R));
+      b.y = Math.min(Math.max(b.y, R), Math.max(R, H - R));
+    }
+    draw();
+  }
+
+  /* ---------- события ---------- */
+
+  btn.addEventListener('click', function () {
+    setRunning(!running);
+  });
+
+  window.addEventListener('keydown', function (e) {
+    if (e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar') {
+      if (e.target === btn) return; // кнопка обрабатывает пробел сама
+      e.preventDefault();
+      setRunning(!running);
+    }
+  });
+
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', function () {
+    setTimeout(resize, 120);
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) {
+      last = performance.now();
+      acc = 0;
+    }
+  });
+
+  /* ---------- запуск ---------- */
+
+  resize();
+  balls = spawn();
+  countEl.textContent = balls.length + ' ' + plural(balls.length);
+  setRunning(false); // точки расставлены, но стоят до нажатия
+})();
+</script>
+</body>
+</html>
